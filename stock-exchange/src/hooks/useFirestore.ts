@@ -9,9 +9,10 @@ import {
   orderBy,
   limit,
   serverTimestamp,
+  deleteField,
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
-import type { User, Trade, NewsItem } from '../types'
+import type { User, Trade, NewsItem, StockRangeOverride } from '../types'
 
 export async function fetchTrades(userId: string): Promise<Trade[]> {
   const q = query(
@@ -87,6 +88,20 @@ export async function updateStockPrice(symbol: string, price: number, change: nu
     changePercent,
     marketCap,
     volume,
+    updatedAt: serverTimestamp(),
+  }, { merge: true })
+}
+
+export async function updateStockRangeOverride(symbol: string, override: StockRangeOverride) {
+  await setDoc(doc(db, 'stocks', symbol), {
+    priceRangeOverride: override,
+    updatedAt: serverTimestamp(),
+  }, { merge: true })
+}
+
+export async function clearStockRangeOverride(symbol: string) {
+  await setDoc(doc(db, 'stocks', symbol), {
+    priceRangeOverride: deleteField(),
     updatedAt: serverTimestamp(),
   }, { merge: true })
 }

@@ -10,18 +10,54 @@ import {
   Package,
   Search,
   Clock,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { fetchAllUsers, createNews, deleteNews, updateUserAdmin, fetchNews } from '../hooks/useFirestore';
+import {
+  fetchAllUsers,
+  createNews,
+  deleteNews,
+  updateUserAdmin,
+  fetchNews,
+  updateStockRangeOverride,
+  clearStockRangeOverride,
+} from '../hooks/useFirestore';
 import { stockEngine } from '../data/stocks';
-import type { User, NewsItem, Stock } from '../types';
+import type { User, NewsItem, Stock, StockRangeOverride } from '../types';
+
+function formatDateTime(timestamp: number) {
+  return new Date(timestamp).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+}
+
+function getOverrideStatus(override: StockRangeOverride | null | undefined) {
+  if (!override) return 'None';
+  const now = Date.now();
+  if (now < override.startsAt) return `Scheduled ${formatDateTime(override.startsAt)}`;
+  if (now <= override.endsAt) return `Active until ${formatDateTime(override.endsAt)}`;
+  return `Expired ${formatDateTime(override.endsAt)}`;
+}
 
 export function AdminDashboard() {
   const [users, setUsers] = useState<User[]>([]);
   const [newsList, setNewsList] = useState<NewsItem[]>([]);
   const [stocks, setStocks] = useState<Stock[]>([]);
-  const [activeTab, setActiveTab] = useState<'users' | 'news'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'news' | 'ranges'>('users');
   const [searchQuery, setSearchQuery] = useState('');
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [rangeForm, setRangeForm] = useState({
+    symbol: '',
+    min: '3.50',
+    max: '3.80',
+    hours: '0',
+    minutes: '30',
+    seconds: '0',
+    startsAt: '',
+  });
 
   // News form state
   const [newsForm, setNewsForm] = useState({
@@ -147,6 +183,59 @@ export function AdminDashboard() {
     }
   }
 
+  async function handleSetRangeOverride(e: React.FormEvent) {
+    e.preventDefault();
+    const min = parseFloat(rangeForm.min);
+    const max = parseFloat(rangeForm.max);
+    const hours = parseInt(rangeForm.hours) || 0;
+    const minutes = parseInt(rangeForm.minutes) || 0;
+    const seconds = parseInt(rangeForm.seconds) || 0;
+    const durationMs = ((hours * 60 * 60) + (minutes * 60) + seconds) * 1000;
+    const startsAt = rangeForm.startsAt ? new Date(rangeForm.startsAt).getTime() : Date.now();
+
+    if (!rangeForm.symbol) {
+      showMessage('Select a stock first', 'error');
+      return;
+    }
+    if (isNaN(min) || isNaN(max) || min <= 0 || max <= 0 || min >= max) {
+      showMessage('Enter a valid min and max range', 'error');
+      return;
+    }
+    if (!durationMs || durationMs < 1000) {
+      showMessage('Duration must be at least 1 second', 'error');
+      return;
+    }
+    if (Number.isNaN(startsAt)) {
+      showMessage('Schedule start time is invalid', 'error');
+      return;
+    }
+
+    const override: StockRangeOverride = {
+      min: parseFloat(min.toFixed(2)),
+      max: parseFloat(max.toFixed(2)),
+      startsAt,
+      endsAt: startsAt + durationMs,
+    };
+
+    try {
+      await updateStockRangeOverride(rangeForm.symbol, override);
+      stockEngine.setRangeOverride(rangeForm.symbol, override);
+      showMessage(`Range set for ${rangeForm.symbol}`);
+    } catch (err) {
+      showMessage('Failed to set stock range', 'error');
+    }
+  }
+
+  async function handleClearRangeOverride(symbol: string) {
+    try {
+      await clearStockRangeOverride(symbol);
+      stockEngine.clearRangeOverride(symbol);
+      showMessage(`Range cleared for ${symbol}`);
+    } catch (err) {
+      showMessage('Failed to clear stock range', 'error');
+    }
+  }
+
   const filteredUsers = users.filter((u) =>
     u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
     u.id.toLowerCase().includes(searchQuery.toLowerCase())
@@ -193,6 +282,15 @@ export function AdminDashboard() {
         >
           <Newspaper className="w-4 h-4" />
           News
+        </button>
+        <button
+          onClick={() => setActiveTab('ranges')}
+          className={`flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+            activeTab === 'ranges' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <SlidersHorizontal className="w-4 h-4" />
+          Stock Ranges
         </button>
       </div>
 
@@ -456,6 +554,146 @@ export function AdminDashboard() {
               {newsList.length === 0 && (
                 <div className="text-center py-10 text-muted-foreground text-sm">No articles published yet</div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'ranges' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-4">
+            <h3 className="font-semibold flex items-center gap-2">
+              <SlidersHorizontal className="w-4 h-4" />
+              Set Temporary Price Range
+            </h3>
+            <form onSubmit={handleSetRangeOverride} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Stock</label>
+                <select
+                  value={rangeForm.symbol}
+                  onChange={(e) => setRangeForm({ ...rangeForm, symbol: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                >
+                  <option value="">Select stock</option>
+                  {ipoedStocks.map((stock) => (
+                    <option key={stock.symbol} value={stock.symbol}>
+                      {stock.name} (${stock.symbol}) — ${stock.price.toFixed(2)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Min price</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={rangeForm.min}
+                    onChange={(e) => setRangeForm({ ...rangeForm, min: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Max price</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    value={rangeForm.max}
+                    onChange={(e) => setRangeForm({ ...rangeForm, max: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Duration</label>
+                <div className="grid grid-cols-3 gap-3">
+                  <input
+                    type="number"
+                    min="0"
+                    value={rangeForm.hours}
+                    onChange={(e) => setRangeForm({ ...rangeForm, hours: e.target.value })}
+                    placeholder="Hours"
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    value={rangeForm.minutes}
+                    onChange={(e) => setRangeForm({ ...rangeForm, minutes: e.target.value })}
+                    placeholder="Minutes"
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    value={rangeForm.seconds}
+                    onChange={(e) => setRangeForm({ ...rangeForm, seconds: e.target.value })}
+                    placeholder="Seconds"
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">
+                  Schedule start (optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={rangeForm.startsAt}
+                  onChange={(e) => setRangeForm({ ...rangeForm, startsAt: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+                <p className="mt-1 text-xs text-muted-foreground">Leave blank to start immediately.</p>
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-foreground text-background font-medium text-sm hover:bg-foreground/90 transition-colors"
+              >
+                Save Price Range
+              </button>
+            </form>
+          </div>
+
+          <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-4">
+            <h3 className="font-semibold flex items-center gap-2">
+              <Package className="w-4 h-4" />
+              Current Overrides
+            </h3>
+            <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
+              {ipoedStocks.map((stock) => (
+                <div key={stock.symbol} className="p-3 rounded-xl border border-border bg-secondary/30 space-y-2">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold">{stock.name} (${stock.symbol})</p>
+                      <p className="text-xs text-muted-foreground">Current ${stock.price.toFixed(2)}</p>
+                    </div>
+                    {stock.priceRangeOverride && (
+                      <button
+                        onClick={() => handleClearRangeOverride(stock.symbol)}
+                        className="px-2 py-1 rounded-md bg-destructive/10 text-destructive text-xs font-medium hover:bg-destructive/20 transition-colors"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  {stock.priceRangeOverride ? (
+                    <div className="text-xs text-muted-foreground space-y-1">
+                      <p>
+                        Range ${stock.priceRangeOverride.min.toFixed(2)} – ${stock.priceRangeOverride.max.toFixed(2)}
+                      </p>
+                      <p>{getOverrideStatus(stock.priceRangeOverride)}</p>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Normal range $2.80 – $4.20</p>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
         </div>

@@ -17,6 +17,13 @@ export interface Candle {
   volume: number;
 }
 
+export interface StockRangeOverride {
+  min: number;
+  max: number;
+  startsAt: number;
+  endsAt: number;
+}
+
 export interface Stock {
   symbol: string;
   name: string;
@@ -31,6 +38,7 @@ export interface Stock {
   sharesFloat: number;
   ipoPrice: number;
   prevDayClose: number;
+  priceRangeOverride?: StockRangeOverride | null;
 }
 
 export interface Trade {

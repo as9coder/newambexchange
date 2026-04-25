@@ -1,4 +1,4 @@
-import type { Candle, Stock } from '../types'
+import type { Candle, Stock, StockRangeOverride } from '../types'
 import { fetchStocks, updateStockPrice } from '../hooks/useFirestore'
 
 function generateCandles(
@@ -123,6 +123,7 @@ async function loadFromFirestore() {
           sharesFloat: s.sharesFloat || s.shares_float || 0,
           ipoPrice: s.ipoPrice || s.ipo_price || 0,
           prevDayClose: s.prevDayClose || s.prev_day_close || 0,
+          priceRangeOverride: s.priceRangeOverride || null,
         })
       }
       stocks = mapped
@@ -160,15 +161,29 @@ async function saveToFirestore() {
 }
 
 const CANDLE_INTERVAL = 6000 // 6 seconds per candle
+const NORMAL_PRICE_RANGE = { min: 2.80, max: 4.20 }
+
+function getActiveRange(stock: Stock, now: number) {
+  const override = stock.priceRangeOverride
+  if (override && now >= override.startsAt && now <= override.endsAt) {
+    return { min: override.min, max: override.max }
+  }
+  return NORMAL_PRICE_RANGE
+}
 
 function tick() {
   const now = Date.now()
   stocks = stocks.map((stock) => {
     if (!stock.ipoed) return stock
 
+    const range = getActiveRange(stock, now)
+    const targetMidpoint = (range.min + range.max) / 2
+    const pullToRange = stock.price < range.min || stock.price > range.max
+      ? (targetMidpoint - stock.price) * 0.25
+      : 0
     const volatility = 0.03
     const change = (Math.random() - 0.5) * volatility
-    const newPrice = Math.max(2.80, Math.min(4.20, stock.price + change))
+    const newPrice = Math.max(range.min, Math.min(range.max, stock.price + pullToRange + change))
     const fixedPrice = parseFloat(newPrice.toFixed(2))
 
     const lastCandle = stock.history[stock.history.length - 1]
@@ -242,6 +257,20 @@ export const stockEngine = {
 
   getStock(symbol: string): Stock | undefined {
     return stocks.find((s) => s.symbol === symbol)
+  },
+
+  setRangeOverride(symbol: string, override: StockRangeOverride) {
+    stocks = stocks.map((stock) => (
+      stock.symbol === symbol ? { ...stock, priceRangeOverride: override } : stock
+    ))
+    notify()
+  },
+
+  clearRangeOverride(symbol: string) {
+    stocks = stocks.map((stock) => (
+      stock.symbol === symbol ? { ...stock, priceRangeOverride: null } : stock
+    ))
+    notify()
   },
 
   subscribe(callback: (stocks: Stock[]) => void) {
