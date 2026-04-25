@@ -1,0 +1,465 @@
+import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import {
+  Shield,
+  Plus,
+  Trash2,
+  Users,
+  Newspaper,
+  DollarSign,
+  Package,
+  Search,
+  Clock,
+} from 'lucide-react';
+import { fetchAllUsers, createNews, deleteNews, updateUserAdmin, fetchNews } from '../hooks/useFirestore';
+import { stockEngine } from '../data/stocks';
+import type { User, NewsItem, Stock } from '../types';
+
+export function AdminDashboard() {
+  const [users, setUsers] = useState<User[]>([]);
+  const [newsList, setNewsList] = useState<NewsItem[]>([]);
+  const [stocks, setStocks] = useState<Stock[]>([]);
+  const [activeTab, setActiveTab] = useState<'users' | 'news'>('users');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // News form state
+  const [newsForm, setNewsForm] = useState({
+    headline: '',
+    summary: '',
+    content: '',
+    symbol: '',
+    sentiment: 'neutral',
+    source: 'NewAmb Exchange',
+    autoDeleteAt: '',
+  });
+
+  // User edit state
+  const [editingUser, setEditingUser] = useState<string | null>(null);
+  const [editBalance, setEditBalance] = useState('');
+  const [editSharesSymbol, setEditSharesSymbol] = useState('');
+  const [editSharesQty, setEditSharesQty] = useState('');
+
+  useEffect(() => {
+    loadData();
+    const unsub = stockEngine.subscribe((s) => setStocks(s));
+    return () => { unsub(); };
+  }, []);
+
+  async function loadData() {
+    try {
+      const [u, n] = await Promise.all([fetchAllUsers(), fetchNews()]);
+      setUsers(u);
+      setNewsList(
+        n.map((item) => ({
+          id: item.id,
+          headline: item.headline,
+          summary: item.summary,
+          content: item.content,
+          symbol: item.symbol,
+          sentiment: item.sentiment,
+          source: item.source,
+          publishedAt: item.published_at,
+          autoDeleteAt: item.autoDeleteAt,
+          createdBy: item.createdBy,
+        }))
+      );
+    } catch (err) {
+      console.error('Admin load error:', err);
+    }
+  }
+
+  function showMessage(text: string, type: 'success' | 'error' = 'success') {
+    setMessage({ text, type });
+    setTimeout(() => setMessage(null), 3000);
+  }
+
+  async function handleCreateNews(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newsForm.headline || !newsForm.content) {
+      showMessage('Headline and content are required', 'error');
+      return;
+    }
+    try {
+      await createNews({
+        headline: newsForm.headline,
+        summary: newsForm.summary || newsForm.headline,
+        content: newsForm.content,
+        symbol: newsForm.symbol || null,
+        sentiment: newsForm.sentiment,
+        source: newsForm.source,
+        publishedAt: new Date().toISOString(),
+        autoDeleteAt: newsForm.autoDeleteAt || null,
+        createdBy: 'admin',
+      });
+      showMessage('Article published successfully');
+      setNewsForm({ headline: '', summary: '', content: '', symbol: '', sentiment: 'neutral', source: 'NewAmb Exchange', autoDeleteAt: '' });
+      loadData();
+    } catch (err) {
+      showMessage('Failed to publish article', 'error');
+    }
+  }
+
+  async function handleDeleteNews(id: string) {
+    if (!confirm('Delete this article?')) return;
+    try {
+      await deleteNews(id);
+      showMessage('Article deleted');
+      loadData();
+    } catch (err) {
+      showMessage('Failed to delete article', 'error');
+    }
+  }
+
+  async function handleUpdateBalance(userId: string) {
+    const balance = parseFloat(editBalance);
+    if (isNaN(balance) || balance < 0) {
+      showMessage('Invalid balance', 'error');
+      return;
+    }
+    try {
+      await updateUserAdmin(userId, { balance });
+      showMessage('Balance updated');
+      setEditingUser(null);
+      loadData();
+    } catch (err) {
+      showMessage('Failed to update balance', 'error');
+    }
+  }
+
+  async function handleGiveShares(userId: string) {
+    const qty = parseInt(editSharesQty);
+    if (isNaN(qty) || qty < 1 || !editSharesSymbol) {
+      showMessage('Invalid shares input', 'error');
+      return;
+    }
+    const user = users.find((u) => u.id === userId);
+    if (!user) return;
+    const newHoldings = { ...user.holdings, [editSharesSymbol]: (user.holdings[editSharesSymbol] || 0) + qty };
+    try {
+      await updateUserAdmin(userId, { holdings: newHoldings });
+      showMessage(`Gave ${qty} ${editSharesSymbol} shares`);
+      setEditSharesSymbol('');
+      setEditSharesQty('');
+      loadData();
+    } catch (err) {
+      showMessage('Failed to give shares', 'error');
+    }
+  }
+
+  const filteredUsers = users.filter((u) =>
+    u.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    u.id.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  const ipoedStocks = stocks.filter((s) => s.ipoed);
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex items-center gap-3">
+        <Shield className="w-6 h-6 text-foreground" />
+        <h1 className="text-2xl font-bold">Admin Dashboard</h1>
+      </div>
+
+      {message && (
+        <motion.div
+          initial={{ opacity: 0, y: -5 }}
+          animate={{ opacity: 1, y: 0 }}
+          className={`px-4 py-3 rounded-xl text-sm font-medium ${
+            message.type === 'success' ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive'
+          }`}
+        >
+          {message.text}
+        </motion.div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex gap-2 p-1 bg-secondary rounded-xl w-fit">
+        <button
+          onClick={() => setActiveTab('users')}
+          className={`flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+            activeTab === 'users' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Users
+        </button>
+        <button
+          onClick={() => setActiveTab('news')}
+          className={`flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-medium transition-all ${
+            activeTab === 'news' ? 'bg-background shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <Newspaper className="w-4 h-4" />
+          News
+        </button>
+      </div>
+
+      {/* Users Tab */}
+      {activeTab === 'users' && (
+        <div className="space-y-4">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Search users by email or ID..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            />
+          </div>
+
+          <div className="bg-card border border-border rounded-2xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-secondary/50">
+                    <th className="text-left px-4 py-3 font-medium text-muted-foreground">Email</th>
+                    <th className="text-left px-4 py-3 font-medium text-muted-foreground">Balance</th>
+                    <th className="text-left px-4 py-3 font-medium text-muted-foreground">Holdings</th>
+                    <th className="text-left px-4 py-3 font-medium text-muted-foreground">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredUsers.map((user) => (
+                    <tr key={user.id} className="border-b border-border last:border-0 hover:bg-secondary/30">
+                      <td className="px-4 py-3">
+                        <div className="font-medium">{user.email}</div>
+                        <div className="text-xs text-muted-foreground font-mono">{user.id.slice(0, 12)}...</div>
+                      </td>
+                      <td className="px-4 py-3 tabular-nums font-semibold">${user.balance.toFixed(2)}</td>
+                      <td className="px-4 py-3">
+                        {Object.keys(user.holdings).length === 0 ? (
+                          <span className="text-muted-foreground text-xs">None</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1">
+                            {Object.entries(user.holdings).map(([sym, qty]) => (
+                              <span key={sym} className="px-2 py-0.5 rounded-md bg-secondary text-xs font-medium">
+                                {sym}: {qty}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {editingUser === user.id ? (
+                          <div className="space-y-2 min-w-[280px]">
+                            <div className="flex items-center gap-2">
+                              <DollarSign className="w-3.5 h-3.5 text-muted-foreground" />
+                              <input
+                                type="number"
+                                value={editBalance}
+                                onChange={(e) => setEditBalance(e.target.value)}
+                                placeholder="New balance"
+                                className="flex-1 px-2 py-1 rounded-md border border-border bg-background text-xs"
+                              />
+                              <button
+                                onClick={() => handleUpdateBalance(user.id)}
+                                className="px-2 py-1 rounded-md bg-success text-white text-xs font-medium"
+                              >
+                                Set
+                              </button>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Package className="w-3.5 h-3.5 text-muted-foreground" />
+                              <select
+                                value={editSharesSymbol}
+                                onChange={(e) => setEditSharesSymbol(e.target.value)}
+                                className="px-2 py-1 rounded-md border border-border bg-background text-xs"
+                              >
+                                <option value="">Select stock</option>
+                                {ipoedStocks.map((s) => (
+                                  <option key={s.symbol} value={s.symbol}>{s.name} (${s.symbol})</option>
+                                ))}
+                              </select>
+                              <input
+                                type="number"
+                                value={editSharesQty}
+                                onChange={(e) => setEditSharesQty(e.target.value)}
+                                placeholder="Qty"
+                                className="w-16 px-2 py-1 rounded-md border border-border bg-background text-xs"
+                              />
+                              <button
+                                onClick={() => handleGiveShares(user.id)}
+                                className="px-2 py-1 rounded-md bg-primary text-primary-foreground text-xs font-medium"
+                              >
+                                Give
+                              </button>
+                            </div>
+                            <button
+                              onClick={() => setEditingUser(null)}
+                              className="text-xs text-muted-foreground hover:text-foreground"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => {
+                              setEditingUser(user.id);
+                              setEditBalance(user.balance.toString());
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-secondary text-xs font-medium hover:bg-secondary/80 transition-colors"
+                          >
+                            Manage
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {filteredUsers.length === 0 && (
+              <div className="text-center py-10 text-muted-foreground text-sm">No users found</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* News Tab */}
+      {activeTab === 'news' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Create News Form */}
+          <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-4">
+            <h3 className="font-semibold flex items-center gap-2">
+              <Plus className="w-4 h-4" />
+              Publish Article
+            </h3>
+            <form onSubmit={handleCreateNews} className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Headline</label>
+                <input
+                  type="text"
+                  value={newsForm.headline}
+                  onChange={(e) => setNewsForm({ ...newsForm, headline: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  placeholder="e.g. Coalie Industries Reports Record Q3 Earnings"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Summary (preview)</label>
+                <input
+                  type="text"
+                  value={newsForm.summary}
+                  onChange={(e) => setNewsForm({ ...newsForm, summary: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  placeholder="Short preview text..."
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Full Article</label>
+                <textarea
+                  value={newsForm.content}
+                  onChange={(e) => setNewsForm({ ...newsForm, content: e.target.value })}
+                  rows={6}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring resize-none"
+                  placeholder="Write the full article here..."
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Related Symbol</label>
+                  <select
+                    value={newsForm.symbol}
+                    onChange={(e) => setNewsForm({ ...newsForm, symbol: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="">None</option>
+                    {stocks.map((s) => (
+                      <option key={s.symbol} value={s.symbol}>${s.symbol}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1">Sentiment</label>
+                  <select
+                    value={newsForm.sentiment}
+                    onChange={(e) => setNewsForm({ ...newsForm, sentiment: e.target.value })}
+                    className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                  >
+                    <option value="positive">Positive</option>
+                    <option value="neutral">Neutral</option>
+                    <option value="negative">Negative</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Source</label>
+                <input
+                  type="text"
+                  value={newsForm.source}
+                  onChange={(e) => setNewsForm({ ...newsForm, source: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1">
+                  <Clock className="w-3 h-3" />
+                  Auto-delete at (optional)
+                </label>
+                <input
+                  type="datetime-local"
+                  value={newsForm.autoDeleteAt}
+                  onChange={(e) => setNewsForm({ ...newsForm, autoDeleteAt: e.target.value })}
+                  className="w-full px-3 py-2 rounded-lg border border-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                />
+              </div>
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-foreground text-background font-medium text-sm hover:bg-foreground/90 transition-colors"
+              >
+                Publish Article
+              </button>
+            </form>
+          </div>
+
+          {/* News List */}
+          <div className="bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-4">
+            <h3 className="font-semibold flex items-center gap-2">
+              <Newspaper className="w-4 h-4" />
+              Published Articles ({newsList.length})
+            </h3>
+            <div className="space-y-3 max-h-[600px] overflow-y-auto pr-1">
+              {newsList.map((news) => (
+                <div key={news.id} className="p-3 rounded-xl border border-border bg-secondary/30 space-y-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{news.headline}</p>
+                      <p className="text-xs text-muted-foreground line-clamp-2">{news.summary}</p>
+                    </div>
+                    <button
+                      onClick={() => handleDeleteNews(news.id)}
+                      className="p-1.5 rounded-lg hover:bg-destructive/10 text-destructive transition-colors shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {news.symbol && <span className="px-1.5 py-0.5 rounded bg-secondary font-medium">${news.symbol}</span>}
+                    <span className="capitalize">{news.sentiment}</span>
+                    <span>·</span>
+                    <span>{news.source}</span>
+                    {news.autoDeleteAt && (
+                      <>
+                        <span>·</span>
+                        <span className="flex items-center gap-0.5 text-destructive">
+                          <Clock className="w-3 h-3" />
+                          Deletes {new Date(news.autoDeleteAt).toLocaleString()}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))}
+              {newsList.length === 0 && (
+                <div className="text-center py-10 text-muted-foreground text-sm">No articles published yet</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
