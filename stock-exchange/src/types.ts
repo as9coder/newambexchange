@@ -52,6 +52,7 @@ export interface Stock {
   sharesFloat: number;
   ipoPrice: number;
   prevDayClose: number;
+  prevDayCloseDate?: string | null;
   priceRangeOverride?: StockRangeOverride | null;
   priceRange?: StockPriceRange | null;
   ipoSchedule?: StockIpoSchedule | null;

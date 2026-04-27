@@ -526,7 +526,7 @@ export function StockDetail({ symbol, onBack, user, onUpdateUser }: StockDetailP
             <div className="w-2.5 h-2.5 rounded-full bg-destructive" />
             <div>
               <p className="font-semibold text-destructive">Market Closed</p>
-              <p className="text-sm text-destructive/70">Trading is only available between 09:00 and 22:00 IST. Orders will resume when the market reopens.</p>
+              <p className="text-sm text-destructive/70">Trading is only available between 05:00 and 22:00 IST. Orders will resume when the market reopens.</p>
             </div>
           </div>
         </motion.div>

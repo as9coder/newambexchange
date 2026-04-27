@@ -88,13 +88,15 @@ export async function fetchStocks() {
   return snap.docs.map((d) => d.data())
 }
 
-export async function updateStockPrice(symbol: string, price: number, change: number, changePercent: number, marketCap: string, volume: string) {
+export async function updateStockPrice(symbol: string, price: number, change: number, changePercent: number, marketCap: string, volume: string, prevDayClose: number, prevDayCloseDate: string | null) {
   await setDoc(doc(db, 'stocks', symbol), {
     currentPrice: price,
     change,
     changePercent,
     marketCap,
     volume,
+    prevDayClose,
+    prevDayCloseDate,
     updatedAt: serverTimestamp(),
   }, { merge: true })
 }
@@ -145,6 +147,7 @@ export async function activateStockIpo(symbol: string, schedule: StockIpoSchedul
     currentPrice: price,
     ipoPrice: price,
     prevDayClose: price,
+    prevDayCloseDate: null,
     sharesOutstanding: schedule.sharesOutstanding,
     sharesFloat: schedule.sharesFloat,
     change: 0,

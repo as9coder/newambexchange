@@ -172,7 +172,7 @@ export function Dashboard({ onSelectStock }: DashboardProps) {
             <div className="w-2.5 h-2.5 rounded-full bg-destructive" />
             <div>
               <p className="font-semibold text-destructive">Market Closed</p>
-              <p className="text-sm text-destructive/70">Trading hours are 09:00 – 22:00 IST. Prices are frozen until the market reopens.</p>
+              <p className="text-sm text-destructive/70">Trading hours are 05:00 – 22:00 IST. Prices are frozen until the market reopens.</p>
             </div>
           </div>
           <span className="text-sm font-medium text-destructive tabular-nums">{istTime} IST</span>

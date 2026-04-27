@@ -1,5 +1,6 @@
 import type { Candle, Stock, StockIpoSchedule, StockPriceRange, StockRangeOverride } from '../types'
 import { activateStockIpo, clearStockRangeOverride, fetchStocks, updateStockPrice } from '../hooks/useFirestore'
+import { getLastCompletedMarketDateKey, getMarketStatus } from '../utils/market'
 
 function generateCandles(
   count: number,
@@ -123,6 +124,7 @@ async function loadFromFirestore() {
           sharesFloat: s.sharesFloat || s.shares_float || 0,
           ipoPrice: s.ipoPrice || s.ipo_price || 0,
           prevDayClose: s.prevDayClose || s.prev_day_close || 0,
+          prevDayCloseDate: s.prevDayCloseDate || s.prev_day_close_date || null,
           priceRangeOverride: s.priceRangeOverride || null,
           priceRange: s.priceRange || null,
           ipoSchedule: s.ipoSchedule || null,
@@ -149,7 +151,9 @@ async function saveToFirestore() {
             stock.change,
             stock.changePercent,
             stock.marketCap,
-            stock.volume
+            stock.volume,
+            stock.prevDayClose,
+            stock.prevDayCloseDate || null
           )
           console.log(`[Firestore] Saved ${stock.symbol}: $${stock.price}`)
         } catch (err: any) {
@@ -179,6 +183,8 @@ function getActiveRange(stock: Stock, now: number) {
 
 function tick() {
   const now = Date.now()
+  const marketStatus = getMarketStatus()
+  const completedMarketDateKey = getLastCompletedMarketDateKey()
   stocks = stocks.map((stock) => {
     if (!stock.ipoed) {
       if (!stock.ipoSchedule || now < stock.ipoSchedule.scheduledAt) return stock
@@ -201,6 +207,7 @@ function tick() {
         sharesFloat: stock.ipoSchedule.sharesFloat,
         ipoPrice,
         prevDayClose: ipoPrice,
+        prevDayCloseDate: null,
         priceRange: range,
         priceRangeOverride: null,
         ipoSchedule: null,
@@ -216,6 +223,23 @@ function tick() {
         console.error(`[Firestore] Override clear failed for ${stock.symbol}:`, err?.message || err)
       })
       stock = { ...stock, priceRangeOverride: null }
+    }
+
+    let baselineClose = stock.prevDayClose
+    let baselineCloseDate = stock.prevDayCloseDate || null
+    if (completedMarketDateKey && baselineCloseDate !== completedMarketDateKey) {
+      baselineClose = stock.price
+      baselineCloseDate = completedMarketDateKey
+    }
+
+    if (marketStatus === 'Closed') {
+      return {
+        ...stock,
+        change: parseFloat((stock.price - baselineClose).toFixed(2)),
+        changePercent: baselineClose ? parseFloat((((stock.price - baselineClose) / baselineClose) * 100).toFixed(2)) : 0,
+        prevDayClose: baselineClose,
+        prevDayCloseDate: baselineCloseDate,
+      }
     }
 
     const range = getActiveRange(stock, now)
@@ -253,8 +277,8 @@ function tick() {
       newHistory = [...stock.history.slice(0, -1), updated]
     }
 
-    const totalChange = fixedPrice - stock.prevDayClose
-    const totalChangePercent = stock.prevDayClose ? (totalChange / stock.prevDayClose) * 100 : 0
+    const totalChange = fixedPrice - baselineClose
+    const totalChangePercent = baselineClose ? (totalChange / baselineClose) * 100 : 0
 
     return {
       ...stock,
@@ -264,6 +288,8 @@ function tick() {
       marketCap: formatMarketCap(newPrice, stock.sharesOutstanding),
       volume: formatVolume(newHistory[newHistory.length - 1].volume),
       history: newHistory,
+      prevDayClose: baselineClose,
+      prevDayCloseDate: baselineCloseDate,
     }
   })
 
