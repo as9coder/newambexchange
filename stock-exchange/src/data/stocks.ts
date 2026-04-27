@@ -1,5 +1,5 @@
-import type { Candle, Stock, StockRangeOverride } from '../types'
-import { fetchStocks, updateStockPrice } from '../hooks/useFirestore'
+import type { Candle, Stock, StockIpoSchedule, StockPriceRange, StockRangeOverride } from '../types'
+import { activateStockIpo, clearStockRangeOverride, fetchStocks, updateStockPrice } from '../hooks/useFirestore'
 
 function generateCandles(
   count: number,
@@ -124,6 +124,8 @@ async function loadFromFirestore() {
           ipoPrice: s.ipoPrice || s.ipo_price || 0,
           prevDayClose: s.prevDayClose || s.prev_day_close || 0,
           priceRangeOverride: s.priceRangeOverride || null,
+          priceRange: s.priceRange || null,
+          ipoSchedule: s.ipoSchedule || null,
         })
       }
       stocks = mapped
@@ -163,18 +165,58 @@ async function saveToFirestore() {
 const CANDLE_INTERVAL = 6000 // 6 seconds per candle
 const NORMAL_PRICE_RANGE = { min: 2.80, max: 4.20 }
 
+function getBaseRange(stock: Stock) {
+  return stock.priceRange || NORMAL_PRICE_RANGE
+}
+
 function getActiveRange(stock: Stock, now: number) {
   const override = stock.priceRangeOverride
   if (override && now >= override.startsAt && now <= override.endsAt) {
     return { min: override.min, max: override.max }
   }
-  return NORMAL_PRICE_RANGE
+  return getBaseRange(stock)
 }
 
 function tick() {
   const now = Date.now()
   stocks = stocks.map((stock) => {
-    if (!stock.ipoed) return stock
+    if (!stock.ipoed) {
+      if (!stock.ipoSchedule || now < stock.ipoSchedule.scheduledAt) return stock
+
+      const ipoPrice = parseFloat(stock.ipoSchedule.initialPrice.toFixed(2))
+      const range = {
+        min: parseFloat(stock.ipoSchedule.rangeMin.toFixed(2)),
+        max: parseFloat(stock.ipoSchedule.rangeMax.toFixed(2)),
+      }
+      const activatedStock = {
+        ...stock,
+        ipoed: true,
+        price: ipoPrice,
+        change: 0,
+        changePercent: 0,
+        marketCap: formatMarketCap(ipoPrice, stock.ipoSchedule.sharesOutstanding),
+        volume: '0',
+        history: generateCandles(50, ipoPrice, CANDLE_INTERVAL),
+        sharesOutstanding: stock.ipoSchedule.sharesOutstanding,
+        sharesFloat: stock.ipoSchedule.sharesFloat,
+        ipoPrice,
+        prevDayClose: ipoPrice,
+        priceRange: range,
+        priceRangeOverride: null,
+        ipoSchedule: null,
+      }
+      activateStockIpo(stock.symbol, stock.ipoSchedule).catch((err) => {
+        console.error(`[Firestore] IPO activation failed for ${stock.symbol}:`, err?.message || err)
+      })
+      return activatedStock
+    }
+
+    if (stock.priceRangeOverride && now > stock.priceRangeOverride.endsAt) {
+      clearStockRangeOverride(stock.symbol).catch((err) => {
+        console.error(`[Firestore] Override clear failed for ${stock.symbol}:`, err?.message || err)
+      })
+      stock = { ...stock, priceRangeOverride: null }
+    }
 
     const range = getActiveRange(stock, now)
     const targetMidpoint = (range.min + range.max) / 2
@@ -269,6 +311,27 @@ export const stockEngine = {
   clearRangeOverride(symbol: string) {
     stocks = stocks.map((stock) => (
       stock.symbol === symbol ? { ...stock, priceRangeOverride: null } : stock
+    ))
+    notify()
+  },
+
+  setPermanentRange(symbol: string, range: StockPriceRange) {
+    stocks = stocks.map((stock) => (
+      stock.symbol === symbol ? { ...stock, priceRange: range } : stock
+    ))
+    notify()
+  },
+
+  setIpoSchedule(symbol: string, schedule: StockIpoSchedule) {
+    stocks = stocks.map((stock) => (
+      stock.symbol === symbol ? { ...stock, ipoSchedule: schedule } : stock
+    ))
+    notify()
+  },
+
+  clearIpoSchedule(symbol: string) {
+    stocks = stocks.map((stock) => (
+      stock.symbol === symbol ? { ...stock, ipoSchedule: null } : stock
     ))
     notify()
   },

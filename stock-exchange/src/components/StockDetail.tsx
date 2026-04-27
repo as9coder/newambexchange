@@ -41,6 +41,15 @@ interface StockDetailProps {
   onUpdateUser: (user: User) => void;
 }
 
+function formatListingDate(timestamp: number) {
+  return new Date(timestamp).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function CandlestickShape(
   yMin: number,
   yMax: number,
@@ -495,6 +504,11 @@ export function StockDetail({ symbol, onBack, user, onUpdateUser }: StockDetailP
                 <p className="text-muted-foreground max-w-xs">
                   {stock.name} (${stock.symbol}) has not IPO'd yet. Trading will be available once shares are publicly listed.
                 </p>
+                {stock.ipoSchedule && (
+                  <p className="text-sm text-muted-foreground mt-3">
+                    Scheduled listing: {formatListingDate(stock.ipoSchedule.scheduledAt)}
+                  </p>
+                )}
               </div>
             </motion.div>
           </div>

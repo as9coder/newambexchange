@@ -24,6 +24,20 @@ export interface StockRangeOverride {
   endsAt: number;
 }
 
+export interface StockPriceRange {
+  min: number;
+  max: number;
+}
+
+export interface StockIpoSchedule {
+  scheduledAt: number;
+  initialPrice: number;
+  sharesOutstanding: number;
+  sharesFloat: number;
+  rangeMin: number;
+  rangeMax: number;
+}
+
 export interface Stock {
   symbol: string;
   name: string;
@@ -39,6 +53,8 @@ export interface Stock {
   ipoPrice: number;
   prevDayClose: number;
   priceRangeOverride?: StockRangeOverride | null;
+  priceRange?: StockPriceRange | null;
+  ipoSchedule?: StockIpoSchedule | null;
 }
 
 export interface Trade {

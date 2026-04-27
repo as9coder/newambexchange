@@ -27,6 +27,15 @@ interface DashboardProps {
   onSelectStock: (symbol: string) => void;
 }
 
+function formatListingDate(timestamp: number) {
+  return new Date(timestamp).toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 function Sparkline({ data, color }: { data: number[]; color: string }) {
   if (data.length < 2) return null;
   const min = Math.min(...data);
@@ -470,6 +479,11 @@ export function Dashboard({ onSelectStock }: DashboardProps) {
                 </div>
                 <div className="text-right">
                   <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Pre-IPO</p>
+                  {stock.ipoSchedule && (
+                    <p className="text-[10px] text-muted-foreground mt-0.5">
+                      Lists {formatListingDate(stock.ipoSchedule.scheduledAt)}
+                    </p>
+                  )}
                   <ArrowRight className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors mt-1 ml-auto" />
                 </div>
               </button>

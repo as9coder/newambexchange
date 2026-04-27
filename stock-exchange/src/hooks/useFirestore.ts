@@ -12,7 +12,14 @@ import {
   deleteField,
 } from 'firebase/firestore'
 import { db } from '../lib/firebase'
-import type { User, Trade, NewsItem, StockRangeOverride } from '../types'
+import type { User, Trade, NewsItem, StockRangeOverride, StockPriceRange, StockIpoSchedule } from '../types'
+
+function formatMarketCapValue(price: number, shares: number): string {
+  const mc = price * shares
+  if (mc >= 1_000_000_000) return `$${(mc / 1_000_000_000).toFixed(2)}B`
+  if (mc >= 1_000_000) return `$${(mc / 1_000_000).toFixed(1)}M`
+  return `$${mc.toFixed(0)}`
+}
 
 export async function fetchTrades(userId: string): Promise<Trade[]> {
   const q = query(
@@ -102,6 +109,51 @@ export async function updateStockRangeOverride(symbol: string, override: StockRa
 export async function clearStockRangeOverride(symbol: string) {
   await setDoc(doc(db, 'stocks', symbol), {
     priceRangeOverride: deleteField(),
+    updatedAt: serverTimestamp(),
+  }, { merge: true })
+}
+
+export async function updateStockPermanentRange(symbol: string, range: StockPriceRange) {
+  await setDoc(doc(db, 'stocks', symbol), {
+    priceRange: range,
+    updatedAt: serverTimestamp(),
+  }, { merge: true })
+}
+
+export async function scheduleStockIpo(symbol: string, schedule: StockIpoSchedule) {
+  await setDoc(doc(db, 'stocks', symbol), {
+    ipoSchedule: schedule,
+    updatedAt: serverTimestamp(),
+  }, { merge: true })
+}
+
+export async function clearStockIpoSchedule(symbol: string) {
+  await setDoc(doc(db, 'stocks', symbol), {
+    ipoSchedule: deleteField(),
+    updatedAt: serverTimestamp(),
+  }, { merge: true })
+}
+
+export async function activateStockIpo(symbol: string, schedule: StockIpoSchedule) {
+  const price = parseFloat(schedule.initialPrice.toFixed(2))
+  const range = {
+    min: parseFloat(schedule.rangeMin.toFixed(2)),
+    max: parseFloat(schedule.rangeMax.toFixed(2)),
+  }
+  await setDoc(doc(db, 'stocks', symbol), {
+    ipoed: true,
+    currentPrice: price,
+    ipoPrice: price,
+    prevDayClose: price,
+    sharesOutstanding: schedule.sharesOutstanding,
+    sharesFloat: schedule.sharesFloat,
+    change: 0,
+    changePercent: 0,
+    marketCap: formatMarketCapValue(price, schedule.sharesOutstanding),
+    volume: '0',
+    priceRange: range,
+    priceRangeOverride: deleteField(),
+    ipoSchedule: deleteField(),
     updatedAt: serverTimestamp(),
   }, { merge: true })
 }
